@@ -8,7 +8,7 @@ Workflow лендинга: `.github/workflows/deploy-site.yml`. На серве�
 
 ## Что деплой делает и чего не делает
 
-Обновляет код и статику: `index.html`, `privacy.html`, `styles.css`, `app.js`, `save.php`, `send.php`, `robots.txt`, `sitemap.xml`, картинки из репозитория, `scripts/fetch-dzen.js`.
+Обновляет код и статику: `index.html`, `privacy.html`, `styles.css`, `app.js`, `save.php`, `send.php`, `form-guard.php`, `robots.txt`, `sitemap.xml`, картинки из репозитория, `scripts/fetch-dzen.js`.
 
 Перед копированием снимает архив текущего каталога сайта.
 
@@ -25,12 +25,14 @@ Workflow лендинга: `.github/workflows/deploy-site.yml`. На серве�
 
 На живом сайте эти файлы уже не совпадают с копиями в git: в `content.json` другие тексты, отзывы и число слайдов, в `posts.json` другая лента. Обычный `unzip` или `rsync` без исключений откатил бы правки админки. Автодеплой этого не делает. Загрузок `upload_*` на сайте пока нет, но каталог для них всё равно не чистится.
 
-Не входит в выкладку и на сервер не копируется: `preview.html`, `preview.css`, `docs/`, `.github/`, `README.md`, `DEPLOY.md`.
+Не входит в выкладку и на сервер не копируется: `preview.html`, `preview.css`, `docs/`, `.github/`, `README.md`, `DEPLOY.md`, `tests/`.
 
 Не трогает:
 
 - `/srv/studio` и `/srv/studio/app` — приложение студии;
 - `/var/lib/likiya/leads.jsonl` — журнал заявок `send.php`;
+- `/var/lib/likiya/form-sign.key` — ключ штампа времени анкеты (создаёт `send.php` сам, в репозитории его нет);
+- `/var/lib/likiya/form-guard.json` — счётчики антиспама, только хеши, без адресов почты;
 - конфиг nginx и файл php-fpm с `LIZA_ADMIN_PASSWORD`.
 
 Если обязательного секрета нет, workflow зелёный и в журнале написано «Деплой лендинга пропущен». Сервер в этом случае не меняется.

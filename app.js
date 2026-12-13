@@ -1,7 +1,9 @@
 /* Заявки: POST JSON на send.php (письмо через msmtp, копия в localStorage).
    Тексты лендинга заданы в index.html. assets/content.json страница не читает:
    деплой не перезаписывает живой файл, и старые правки админки не должны
-   подменять новый текст. Ключ likiya:leads — локальный резерв заявок. */
+   подменять новый текст. Ключ likiya:leads — локальный резерв заявок.
+   При открытии анкеты запрашивается штамп времени: мгновенную отправку
+   сервер не примет, долгая открытая вкладка — примет. */
 (function () {
   var LEAD_URL = 'send.php';
   var BUDGET_NO = 'нет, сейчас не по бюджету';
@@ -133,6 +135,7 @@
       if (!anketaDialog || typeof anketaDialog.showModal !== 'function') return;
       lastOpener = btn;
       anketaDialog.showModal();
+      ensureStamp(false).catch(function () {});
     });
   });
   if (anketaDialog) {
@@ -181,6 +184,57 @@
   var err = document.getElementById('form-error');
   var ok = document.getElementById('form-ok');
   var budgetNote = document.getElementById('form-budget');
+  var MIN_FILL_MS = 3000;
+  var stampState = { stamp: '', sig: '', readyAt: 0, pending: null };
+
+  function postJson(body) {
+    var ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+    var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, 15000) : null;
+    var opts = {
+      method: 'POST',
+      headers: { 'Accept': 'application/json', 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    };
+    if (ctrl) opts.signal = ctrl.signal;
+    return fetch(LEAD_URL, opts).then(function (resp) {
+      return resp.json().catch(function () { return null; }).then(function (data) {
+        return { ok: resp.ok, data: data };
+      });
+    }).then(function (res) {
+      if (timer) clearTimeout(timer);
+      return res;
+    }, function (ex) {
+      if (timer) clearTimeout(timer);
+      throw ex;
+    });
+  }
+
+  function ensureStamp(force) {
+    if (!stampState) return Promise.resolve(null);
+    var fresh = stampState.stamp && (Date.now() - stampState.readyAt) < 20 * 24 * 3600 * 1000;
+    if (!force && fresh) return Promise.resolve(stampState);
+    if (!force && stampState.pending) return stampState.pending;
+    var pending = postJson({ op: 'stamp' }).then(function (res) {
+      if (stampState.pending === pending) stampState.pending = null;
+      if (!res.data || !res.data.ok || !res.data.stamp || !res.data.sig) throw new Error('stamp');
+      stampState.stamp = res.data.stamp;
+      stampState.sig = res.data.sig;
+      stampState.readyAt = Date.now();
+      return stampState;
+    }, function (ex) {
+      if (stampState.pending === pending) stampState.pending = null;
+      throw ex;
+    });
+    stampState.pending = pending;
+    return pending;
+  }
+
+  function waitMinFill() {
+    if (!stampState) return Promise.resolve();
+    var left = MIN_FILL_MS - (Date.now() - stampState.readyAt);
+    if (left <= 0) return Promise.resolve();
+    return new Promise(function (resolve) { setTimeout(resolve, left); });
+  }
 
   function field(name) {
     return form.elements[name];
@@ -203,8 +257,9 @@
   form.addEventListener('submit', async function (e) {
     e.preventDefault();
     err.hidden = true;
+    var trap = field('zp_confirm');
     var honey = field('_honey');
-    if (honey && honey.value.trim()) return;
+    if ((trap && String(trap.value || '').trim()) || (honey && String(honey.value || '').trim())) return;
 
     var name = val('name');
     var telegram = val('telegram');
@@ -233,14 +288,12 @@
       budget: val('budget'),
       format: val('format'),
       sample: val('sample'),
-      privacy: 'да',
-      _honey: honey ? honey.value : ''
+      privacy: 'да'
     };
 
     try {
       var stored = JSON.parse(localStorage.getItem('likiya:leads') || '[]');
       var copy = JSON.parse(JSON.stringify(payload));
-      delete copy._honey;
       copy.ts = new Date().toISOString();
       stored.push(copy);
       localStorage.setItem('likiya:leads', JSON.stringify(stored));
@@ -252,14 +305,23 @@
     btn.disabled = true;
     if (tx) tx.textContent = 'Отправляем…';
     try {
-      var resp = await fetch(LEAD_URL, {
-        method: 'POST',
-        headers: { 'Accept': 'application/json', 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      });
-      var data = await resp.json().catch(function () { return null; });
-      if (!resp.ok || !data || !data.ok) {
-        throw new Error(data && data.error ? data.error : '');
+      await ensureStamp(false);
+      await waitMinFill();
+      payload.stamp = stampState.stamp;
+      payload.sig = stampState.sig;
+      var result = await postJson(payload);
+      if (result.data && result.data.reason === 'fast') {
+        await new Promise(function (resolve) { setTimeout(resolve, MIN_FILL_MS); });
+        result = await postJson(payload);
+      } else if (result.data && result.data.reason === 'stamp') {
+        await ensureStamp(true);
+        await waitMinFill();
+        payload.stamp = stampState.stamp;
+        payload.sig = stampState.sig;
+        result = await postJson(payload);
+      }
+      if (!result.ok || !result.data || !result.data.ok) {
+        throw new Error(result.data && result.data.error ? result.data.error : '');
       }
     } catch (ex) {
       btn.disabled = false;

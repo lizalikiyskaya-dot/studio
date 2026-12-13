@@ -3,7 +3,7 @@
 # .github/workflows/deploy-site.yml.
 #
 # Не читает и не пишет пароли. Не трогает /srv/studio (приложение студии)
-# и /var/lib/likiya (журнал заявок send.php).
+# и /var/lib/likiya (журнал заявок send.php, ключ штампа и счётчики антиспама).
 #
 # Серверные данные админки и крона не перезаписываются и не удаляются:
 #   assets/content.json      — правки из save.php
@@ -162,7 +162,7 @@ assert_release() {
   local rel="$1"
   [ -d "$rel" ] || die "RELEASE_DIR не каталог: $rel"
   local file
-  for file in index.html save.php send.php app.js styles.css assets/content.json assets/posts.json scripts/fetch-dzen.js; do
+  for file in index.html save.php send.php form-guard.php app.js styles.css assets/content.json assets/posts.json scripts/fetch-dzen.js; do
     [ -f "$rel/$file" ] || die "В архиве коммита нет $file — деплой остановлен, сайт не менялся"
   done
 }
@@ -284,6 +284,7 @@ sync_release() {
     --exclude 'DEPLOY.md' \
     --exclude '.gitignore' \
     --exclude '.well-known/' \
+    --exclude 'tests/' \
     --exclude 'assets/content.json' \
     --exclude 'assets/content.json.tmp' \
     --exclude 'assets/posts.json' \
