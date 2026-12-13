@@ -34,7 +34,7 @@
 <link rel="preload" href="assets/fonts/PlayfairDisplay_latin_77c3c9.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="assets/fonts/Literata_cyrillic_73fab2.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="assets/fonts/fonts.css?v=20261022v3">
-<link rel="stylesheet" href="styles.css?v=20261026m1">
+<link rel="stylesheet" href="styles.css?v=20261213s1">
 <script>
 (function () {
   if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
@@ -586,10 +586,6 @@
 
       <form id="anketa" class="form-card" novalidate>
         <p id="form-error" class="form-error" role="alert" hidden></p>
-        <div class="hp" aria-hidden="true">
-          <label for="honey">Не&nbsp;заполняйте это поле</label>
-          <input id="honey" type="text" name="_honey" tabindex="-1" autocomplete="off">
-        </div>
 
         <div class="fld">
           <label class="lbl" for="name">Имя</label>
@@ -663,6 +659,10 @@
         <div class="fld">
           <label class="check"><input type="checkbox" name="privacy" required> <span>Согласен с&nbsp;<a href="privacy.html">политикой конфиденциальности</a></span></label>
         </div>
+        <div class="hp" aria-hidden="true">
+          <label for="zp-confirm">Комментарий</label>
+          <input id="zp-confirm" name="zp_confirm" type="text" tabindex="-1" autocomplete="nope" autocapitalize="off" autocorrect="off" spellcheck="false" data-1p-ignore="true" data-lpignore="true" data-bwignore="true" data-form-type="other" value="">
+        </div>
         <button class="btn-pill" type="submit"><span class="btn-tx">Подать заявку на&nbsp;сопровождение</span> <span class="arr" aria-hidden="true">→</span></button>
         <noscript><p class="hint">Чтобы отправить анкету, включите JavaScript или напишите на&nbsp;<a href="mailto:lizandwriter@gmail.com">lizandwriter@gmail.com</a>.</p></noscript>
       </form>
@@ -678,6 +678,6 @@
     <p><a href="mailto:lizandwriter@gmail.com">lizandwriter@gmail.com</a></p>
   </div>
 </footer>
-<script src="app.js?v=20261026m1"></script>
+<script src="app.js?v=20261213s1"></script>
 </body>
 </html>

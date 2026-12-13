@@ -134,6 +134,7 @@ jobs:
             test -f "$tmp/src/index.html"
             test -f "$tmp/src/save.php"
             test -f "$tmp/src/send.php"
+            test -f "$tmp/src/form-guard.php"
             export RELEASE_DIR="$tmp/src"
             bash "$tmp/src/scripts/deploy-site.sh"
             '
