@@ -6,8 +6,10 @@
 
    Антиспам без капчи (form-guard.php):
    скрытое поле, которое человек не видит; штамп времени с момента открытия
-   формы (мгновенные запросы отсекаются, вкладка открытая неделями — нет);
-   лимит по IP и по адресу почты; повтор той же анкеты не уходит письмом. */
+   формы (слишком быстрые запросы отсекаются, вкладка открытая неделями — нет);
+   лимит по IP и по адресу почты; повтор той же анкеты не уходит письмом;
+   известные спам-адреса и коллбэк с номером в тексте о книге.
+   Тихие отказы пишутся в spam.jsonl рядом с журналом заявок. */
 
 declare(strict_types=1);
 
@@ -29,7 +31,11 @@ function fail(string $msg, int $code = 400, string $reason = '') {
   echo json_encode($out, JSON_UNESCAPED_UNICODE);
   exit;
 }
-function ok_silent() {
+function ok_silent(string $reason = '', array $in = [], string $dataDir = '', int $now = 0) {
+  if ($reason !== '' && $dataDir !== '') {
+    $ip = (string)($_SERVER['REMOTE_ADDR'] ?? '0.0.0.0');
+    likiya_log_spam($dataDir, $reason, $now > 0 ? $now : likiya_now(), $ip, $in);
+  }
   echo json_encode(['ok' => true], JSON_UNESCAPED_UNICODE);
   exit;
 }
@@ -59,7 +65,7 @@ function likiya_handle_http(): void {
     return;
   }
 
-  if (likiya_honeypot_tripped($in)) ok_silent();
+  if (likiya_honeypot_tripped($in)) ok_silent('honeypot', $in, $dataDir, $now);
 
   $name = likiya_oneline($in['name'] ?? '');
   if ($name === '') fail('Укажите имя');
@@ -141,7 +147,10 @@ function likiya_handle_http(): void {
     $fingerprintBody = implode("\n", [$channel, $contact, $message, $news]);
   }
 
-  if (likiya_blocked_email($email)) ok_silent();
+  if (likiya_blocked_email($email)) ok_silent('blocked_email', $in, $dataDir, $now);
+
+  $spamText = $isNew ? $book : $message;
+  if (likiya_callback_spam($spamText)) ok_silent('content', $in, $dataDir, $now);
 
   $stamp = is_string($in['stamp'] ?? null) ? (string)$in['stamp'] : '';
   $sig = is_string($in['sig'] ?? null) ? (string)$in['sig'] : '';

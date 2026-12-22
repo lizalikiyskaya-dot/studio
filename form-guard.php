@@ -14,8 +14,10 @@ if (isset($_SERVER['SCRIPT_FILENAME']) && @realpath((string)$_SERVER['SCRIPT_FIL
 }
 
 /* Сколько секунд форма должна быть открыта. Короче — мгновенный бот.
-   Дольше месяца вкладку всё ещё принимаем: человек мог оставить её открытой. */
-const LIKIYA_MIN_SECONDS = 3;
+   Дольше месяца вкладку всё ещё принимаем: человек мог оставить её открытой.
+   9 секунд: анкету с несколькими полями живой человек заполняет дольше,
+   простой скрипт часто шлёт сразу. */
+const LIKIYA_MIN_SECONDS = 9;
 const LIKIYA_STAMP_TTL = 30 * 24 * 3600;
 
 /* 5 заявок с одного IP в час — как было. Суточный потолок широкий,
@@ -34,9 +36,10 @@ const LIKIYA_EMAIL_WEEK_WIN = 7 * 86400;
 /* Точный повтор той же анкеты (как 10 и 11 декабря) — две недели. */
 const LIKIYA_DUP_WIN = 14 * 24 * 3600;
 
-/* Адрес, с которого 10–11 декабря 2026 пришла одна и та же фейковая заявка. */
+/* Адреса уже приходившего спама: 10–11 декабря 2026 и 21 декабря 2026. */
 const LIKIYA_BLOCKED_EMAILS = [
   'vuu7uy67@mail.ru',
+  'kcatobztwoyq@mail.ru',
 ];
 
 function likiya_now(): int {
@@ -121,6 +124,82 @@ function likiya_blocked_email(string $email): bool {
     if ($norm === $blocked) return true;
   }
   return false;
+}
+
+function likiya_spam_plain(string $text): string {
+  $text = likiya_fold($text);
+  $text = str_replace('ё', 'е', $text);
+  $stripped = preg_replace('/[\x{00AD}\x{200B}-\x{200D}\x{FEFF}]/u', '', $text);
+  if (is_string($stripped)) $text = $stripped;
+  $text = str_replace(
+    ["\u{00A0}", "\u{202F}", "\u{2011}", "\u{2013}", "\u{2014}", "\u{2212}"],
+    [' ', ' ', '-', '-', '-', '-'],
+    $text
+  );
+  return $text;
+}
+
+function likiya_has_phone_number(string $text): bool {
+  $clean = likiya_spam_plain($text);
+  if (!preg_match_all('/(?:\+|00)?[0-9](?:[0-9\s().\-]{8,22}[0-9])/u', $clean, $matches)) {
+    return false;
+  }
+  foreach ($matches[0] as $raw) {
+    $digits = preg_replace('/\D+/', '', $raw);
+    if (!is_string($digits)) continue;
+    $len = strlen($digits);
+    if ($len < 10 || $len > 15) continue;
+    $trimmed = ltrim($raw);
+    $intl = (strpos($raw, '+') !== false) || (strpos($trimmed, '00') === 0);
+    if ($intl) return true;
+    if ($len === 11 && ($digits[0] === '7' || $digits[0] === '8')) return true;
+    if ($len === 10 && $digits[0] === '9') return true;
+    if ($len === 10 && preg_match('/[\s().\-]/', $raw) && strpos('3489', $digits[0]) !== false) return true;
+  }
+  return false;
+}
+
+function likiya_has_callback_cue(string $text): bool {
+  $folded = likiya_spam_plain($text);
+  $needles = [
+    'дозвон',
+    'перезвон',
+    'позвон',
+    'звоните',
+    'наберите',
+    'ватсап',
+    'ватсапп',
+    'вацап',
+    'вотсап',
+    'вотсапп',
+    'whatsapp',
+    'whats app',
+    'whats-app',
+    'вайбер',
+    'viber',
+    'телеграм',
+    'telegram',
+    'мессенджер',
+    'messenger',
+  ];
+  foreach ($needles as $needle) {
+    $hit = function_exists('mb_strpos')
+      ? mb_strpos($folded, $needle, 0, 'UTF-8')
+      : strpos($folded, $needle);
+    if ($hit !== false) return true;
+  }
+  if (preg_match('/(?<![\p{L}\p{N}_])(?:макс|max)(?![\p{L}\p{N}_])/u', $folded)) return true;
+  if (preg_match('/(?<![\p{L}\p{N}_])звони(?![\p{L}\p{N}_])/u', $folded)) return true;
+  if (preg_match('/(?<![\p{L}\p{N}_])набери(?![\p{L}\p{N}_])/u', $folded)) return true;
+  return false;
+}
+
+/* Коллбэк-спам: в тексте о книге есть и номер, и просьба позвонить
+   или написать в мессенджер. Годы, объём рукописи и герой Макс
+   без номера сюда не попадают. */
+function likiya_callback_spam(string $text): bool {
+  if (trim($text) === '') return false;
+  return likiya_has_phone_number($text) && likiya_has_callback_cue($text);
 }
 
 function likiya_honeypot_tripped(array $in): bool {
@@ -314,6 +393,58 @@ function likiya_guard_release(string $path, string $ipHash, string $idHash, stri
       'state' => likiya_guard_unrecord($state, $ipHash, $idHash, $dupHash, $now),
     ];
   });
+}
+
+function likiya_spam_fields(array $in): array {
+  $keys = [
+    'name', 'telegram', 'email', 'work', 'book', 'goal', 'goal_other',
+    'time', 'budget', 'format', 'sample', 'channel', 'contact', 'message',
+    'newsletter', 'zp_confirm', '_honey',
+  ];
+  $out = [];
+  foreach ($keys as $key) {
+    if (!array_key_exists($key, $in)) continue;
+    $value = $in[$key];
+    if (is_array($value) || is_object($value)) {
+      $out[$key] = '[complex]';
+      continue;
+    }
+    $out[$key] = likiya_clean((string)$value, 2000);
+  }
+  return $out;
+}
+
+function likiya_spam_mode(string $dir): int {
+  $leads = $dir . '/leads.jsonl';
+  if (is_file($leads)) {
+    $perm = @fileperms($leads);
+    if ($perm !== false) return $perm & 0777;
+  }
+  return 0640;
+}
+
+/** Тихий журнал отклонённых заявок. Любая ошибка записи глотается. */
+function likiya_log_spam(string $dir, string $reason, int $now, string $ip, array $in): void {
+  try {
+    if ($dir === '' || $reason === '') return;
+    if (!is_dir($dir)) @mkdir($dir, 0750, true);
+    $path = $dir . '/spam.jsonl';
+    $row = [
+      'ts' => date('c', $now),
+      'ip' => $ip,
+      'reason' => $reason,
+    ] + likiya_spam_fields($in);
+    $line = json_encode($row, JSON_UNESCAPED_UNICODE);
+    if (!is_string($line)) return;
+    $existed = is_file($path);
+    $written = @file_put_contents($path, $line . "\n", FILE_APPEND | LOCK_EX);
+    if ($written === false) return;
+    if (!$existed || is_file($dir . '/leads.jsonl')) {
+      @chmod($path, likiya_spam_mode($dir));
+    }
+  } catch (Throwable $e) {
+    return;
+  }
 }
 
 function likiya_deliver(string $to, string $subject, string $body, string $headers, string $params, string $note = ''): bool {
