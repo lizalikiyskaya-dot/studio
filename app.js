@@ -184,7 +184,7 @@
   var err = document.getElementById('form-error');
   var ok = document.getElementById('form-ok');
   var budgetNote = document.getElementById('form-budget');
-  var MIN_FILL_MS = 3000;
+  var MIN_FILL_MS = 9000;
   var stampState = { stamp: '', sig: '', readyAt: 0, pending: null };
 
   function postJson(body) {

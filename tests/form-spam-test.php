@@ -69,8 +69,9 @@ function human_payload(array $over = []): array {
 
 $key = str_repeat('k', 32);
 $issued = likiya_issue_stamp(1_700_000_000, $key);
-check(likiya_stamp_problem($issued['stamp'], $issued['sig'], 1_700_000_000 + 2, $key) === 'fast', 'stamp younger than 3s is fast');
-check(likiya_stamp_problem($issued['stamp'], $issued['sig'], 1_700_000_000 + 3, $key) === '', 'stamp at 3s is accepted');
+check(likiya_stamp_problem($issued['stamp'], $issued['sig'], 1_700_000_000 + 2, $key) === 'fast', 'stamp younger than 9s is fast');
+check(likiya_stamp_problem($issued['stamp'], $issued['sig'], 1_700_000_000 + 8, $key) === 'fast', 'stamp at 8s is still fast');
+check(likiya_stamp_problem($issued['stamp'], $issued['sig'], 1_700_000_000 + 9, $key) === '', 'stamp at 9s is accepted');
 check(likiya_stamp_problem($issued['stamp'], $issued['sig'], 1_700_000_000 + 10 * 86400, $key) === '', 'stamp after 10 open days is accepted');
 check(likiya_stamp_problem($issued['stamp'], $issued['sig'], 1_700_000_000 + 31 * 86400, $key) === 'expired', 'stamp after 31 days expires');
 check(likiya_stamp_problem($issued['stamp'], '00', 1_700_000_010, $key) === 'bad', 'bad signature is rejected');
@@ -80,7 +81,24 @@ check(likiya_honeypot_tripped(['_honey' => 'bot']) === true, 'filled legacy hone
 check(likiya_honeypot_tripped(['zp_confirm' => '  ', '_honey' => '']) === false, 'blank honeypot does not trip');
 check(likiya_honeypot_tripped(['zp_confirm' => ['x']]) === true, 'array honeypot trips');
 check(likiya_blocked_email('VUU7UY67@mail.ru') === true, 'known spam email is blocked regardless of case');
+check(likiya_blocked_email('KCATOBZTWOYQ@mail.ru') === true, '21 Dec spam email is blocked regardless of case');
 check(likiya_blocked_email('reader@mail.ru') === false, 'other mail.ru address is not blocked');
+check(likiya_callback_spam('Если не получится дозвониться, напишите мне в макс или ватсап +79952608229') === true, 'real callback spam from 21 Dec is detected');
+check(likiya_callback_spam('Если не получится дозвониться, напишите мне в макс или ватсап +7 995 260-82-29') === true, 'callback spam with spaced phone is detected');
+check(likiya_callback_spam('Перезвоните пожалуйста: 8 (995) 260-82-29') === true, 'callback with bracketed phone is detected');
+check(likiya_callback_spam('Write me on WhatsApp +7 995 260 82 29') === true, 'whatsapp plus international phone is detected');
+check(likiya_callback_spam('Напишите в вайбер 89952608229') === true, 'viber with trunk-prefix phone is detected');
+check(likiya_callback_spam('Позвоните мне 7 995 260 82 29') === true, 'call request with spaced digits is detected');
+check(likiya_callback_spam('Роман о Петербурге, черновик на 40 тысяч знаков') === false, 'ordinary book note with a number is kept');
+check(likiya_callback_spam('Исторический роман, действие происходит в 1812 году') === false, 'book note with a year is kept');
+check(likiya_callback_spam('Герой по имени Макс ищет отца после войны') === false, 'hero named Max without a phone is kept');
+check(likiya_callback_spam('Max walks through the city in 1999 and writes 300 pages') === false, 'latin Max and years without a phone are kept');
+check(likiya_callback_spam('Книга про мессенджеры, одиночество и ватсап без номеров') === false, 'messenger words without a phone are kept');
+check(likiya_callback_spam('Хочу максимум пользы от занятий, черновик 2026 года') === false, 'the word максимум is not treated as the Max messenger');
+check(likiya_callback_spam('В тексте герой звонит маме, действие в 2005 году') === false, 'a plot phone call without a number is kept');
+check(likiya_callback_spam('Мой номер для связи +7 900 111-22-33, роман о городе') === false, 'a phone in the book field without callback language is kept');
+check(likiya_has_phone_number('+79952608229') === true, 'compact russian mobile is recognised as a phone');
+check(likiya_has_phone_number('40 тысяч знаков, 2026 год') === false, 'short counts and years are not phones');
 check(likiya_norm_email('Anna.Writer+tag@Example.com') === 'anna.writer+tag@example.com', 'ascii email is folded without touching the plus');
 check(likiya_fold("  Роман\nо   городе ") === 'роман о городе', 'book text folds case and whitespace');
 check(likiya_oneline("Анна\r\nБад\x00") === 'Анна Бад', 'single-line fields drop breaks and NUL');
@@ -169,6 +187,32 @@ function wipe_guard(string $dir): void {
   @unlink($dir . '/form-guard.json');
 }
 
+function jsonl_rows(string $path): array {
+  $raw = (string)@file_get_contents($path);
+  $rows = [];
+  foreach (preg_split("/\n/", $raw) as $line) {
+    if (trim($line) === '') continue;
+    $row = json_decode($line, true);
+    if (is_array($row)) $rows[] = $row;
+  }
+  return $rows;
+}
+
+function spam_payload(): array {
+  return human_payload([
+    'name' => 'Ирина',
+    'telegram' => '',
+    'email' => 'irina.callback@example.com',
+    'work' => 'пока только хочу начать писать',
+    'book' => 'Если не получится дозвониться, напишите мне в макс или ватсап +79952608229',
+    'goal' => 'подать в издательство',
+    'time' => '30–60 минут в день',
+    'budget' => 'да, готов(а) начать',
+    'format' => 'да',
+    'sample' => '',
+  ]);
+}
+
 $ready = false;
 $deadline = microtime(true) + 5;
 while (microtime(true) < $deadline) {
@@ -194,6 +238,10 @@ if ($ready) {
   $tooFast = http_json($base . '/send.php', human_payload(['stamp' => $stamp, 'sig' => $sig]));
   check($tooFast['status'] === 400 && ($tooFast['json']['reason'] ?? '') === 'fast', 'instant submission is rejected');
   check(mail_count($sink) === 0, 'instant submission does not send mail');
+
+  set_now($nowFile, 1700000008);
+  $stillFast = http_json($base . '/send.php', human_payload(['stamp' => $stamp, 'sig' => $sig]));
+  check($stillFast['status'] === 400 && ($stillFast['json']['reason'] ?? '') === 'fast', 'submission after 8 seconds is still rejected');
 
   set_now($nowFile, 1700000010);
   $human = http_json($base . '/send.php', human_payload(['stamp' => $stamp, 'sig' => $sig]));
@@ -243,6 +291,67 @@ if ($ready) {
     'book' => 'Повтор фейковой заявки от 10 декабря',
   ]));
   check(!empty($blocked['json']['ok']) && mail_count($sink) === 0, 'known spam address is swallowed without a letter');
+
+  $blockedNew = http_json($base . '/send.php', human_payload([
+    'stamp' => $stamp,
+    'sig' => $sig,
+    'email' => 'kcatobztwoyq@mail.ru',
+    'name' => 'Ирина',
+    'book' => 'Если не получится дозвониться, напишите мне в макс или ватсап +79952608229',
+  ]));
+  check(!empty($blockedNew['json']['ok']) && mail_count($sink) === 0, '21 Dec spam address is swallowed without a letter');
+
+  $contentSpam = http_json($base . '/send.php', spam_payload() + [
+    'stamp' => $stamp,
+    'sig' => $sig,
+  ]);
+  check(!empty($contentSpam['json']['ok']) && mail_count($sink) === 0, 'callback spam in the book field is swallowed without a letter');
+
+  $contentSpaced = http_json($base . '/send.php', human_payload([
+    'stamp' => $stamp,
+    'sig' => $sig,
+    'email' => 'callback.spaced@example.com',
+    'book' => 'Если не дозвонюсь, напишите в WhatsApp +7 (995) 260-82-29',
+  ]));
+  check(!empty($contentSpaced['json']['ok']) && mail_count($sink) === 0, 'callback spam with a formatted phone is swallowed');
+
+  $liveMax = http_json($base . '/send.php', human_payload([
+    'stamp' => $stamp,
+    'sig' => $sig,
+    'email' => 'max.hero@example.com',
+    'name' => 'Олег',
+    'telegram' => '@oleg_writer',
+    'book' => 'Герой по имени Макс ищет отца, действие в 1999 году, черновик на 40 тысяч знаков',
+  ]));
+  check($liveMax['status'] === 200 && !empty($liveMax['json']['ok']) && mail_count($sink) === 1, 'live application with Max and years is accepted');
+
+  $liveYear = http_json($base . '/send.php', human_payload([
+    'stamp' => $stamp,
+    'sig' => $sig,
+    'email' => 'year.note@example.com',
+    'name' => 'Нина',
+    'telegram' => '@nina_writer',
+    'book' => 'Исторический роман, действие в 1812 году, рукопись почти готова',
+  ]));
+  check($liveYear['status'] === 200 && !empty($liveYear['json']['ok']) && mail_count($sink) === 2, 'live application with a year in the book field is accepted');
+
+  $spamRows = jsonl_rows($data . '/spam.jsonl');
+  $reasons = [];
+  foreach ($spamRows as $row) $reasons[] = (string)($row['reason'] ?? '');
+  check(in_array('honeypot', $reasons, true), 'silent log records a honeypot rejection');
+  check(in_array('blocked_email', $reasons, true), 'silent log records a blocked email');
+  check(in_array('content', $reasons, true), 'silent log records callback spam');
+  $loggedSpam = false;
+  foreach ($spamRows as $row) {
+    if (($row['reason'] ?? '') !== 'content') continue;
+    if (($row['email'] ?? '') === 'irina.callback@example.com' && strpos((string)($row['book'] ?? ''), 'ватсап') !== false) {
+      $loggedSpam = isset($row['ts'], $row['ip']);
+    }
+  }
+  check($loggedSpam, 'silent log stores time, IP and the rejected book text');
+  if (is_file($data . '/leads.jsonl') && is_file($data . '/spam.jsonl')) {
+    check((fileperms($data . '/spam.jsonl') & 0777) === (fileperms($data . '/leads.jsonl') & 0777), 'spam log uses the same permissions as the leads journal');
+  }
 
   $missing = http_json($base . '/send.php', human_payload());
   check($missing['status'] === 400 && ($missing['json']['reason'] ?? '') === 'stamp', 'submission without a stamp is rejected');
@@ -320,7 +429,40 @@ if ($ready) {
     'sig' => $sig,
   ]);
   check($legacy['status'] === 200 && !empty($legacy['json']['ok']), 'previous form fields are still accepted with a stamp');
+
+  $legacyMail = mail_count($sink);
+  $legacySpam = http_json($base . '/send.php', [
+    'name' => 'Ирина',
+    'email' => 'legacy.callback@example.com',
+    'channel' => 'email',
+    'contact' => '',
+    'message' => 'Если не получится дозвониться, напишите мне в макс или ватсап +79952608229',
+    'stamp' => $stamp,
+    'sig' => $sig,
+  ]);
+  check(!empty($legacySpam['json']['ok']), 'legacy callback spam looks like success');
+  check(mail_count($sink) === $legacyMail, 'legacy callback spam does not send a letter');
+  $legacyRows = jsonl_rows($data . '/spam.jsonl');
+  $legacyLogged = false;
+  foreach ($legacyRows as $row) {
+    if (($row['reason'] ?? '') === 'content' && ($row['email'] ?? '') === 'legacy.callback@example.com') $legacyLogged = true;
+  }
+  check($legacyLogged, 'legacy callback spam is written to the silent log');
+
+  @unlink($data . '/spam.jsonl');
+  @mkdir($data . '/spam.jsonl', 0700);
+  $beforeFailMail = mail_count($sink);
+  $honeyAfterLogFail = http_json($base . '/send.php', human_payload([
+    'stamp' => $stamp,
+    'sig' => $sig,
+    'email' => 'log.fail@example.com',
+    'zp_confirm' => 'https://spam.example',
+  ]));
+  check($honeyAfterLogFail['status'] === 200 && !empty($honeyAfterLogFail['json']['ok']), 'honeypot still succeeds when the silent log cannot be written');
+  check(mail_count($sink) === $beforeFailMail, 'unwritable silent log still does not send mail');
+  @rmdir($data . '/spam.jsonl');
 }
+
 
 proc_terminate($proc);
 proc_close($proc);

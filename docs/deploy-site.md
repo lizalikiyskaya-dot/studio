@@ -31,6 +31,7 @@ Workflow лендинга: `.github/workflows/deploy-site.yml`. На серве�
 
 - `/srv/studio` и `/srv/studio/app` — приложение студии;
 - `/var/lib/likiya/leads.jsonl` — журнал заявок `send.php`;
+- `/var/lib/likiya/spam.jsonl` — тихий журнал заявок, отклонённых антиспамом;
 - `/var/lib/likiya/form-sign.key` — ключ штампа времени анкеты (создаёт `send.php` сам, в репозитории его нет);
 - `/var/lib/likiya/form-guard.json` — счётчики антиспама, только хеши, без адресов почты;
 - конфиг nginx и файл php-fpm с `LIZA_ADMIN_PASSWORD`.
